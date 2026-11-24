@@ -1,25 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Лабораторная работа №3. Графические библиотеки. OpenGL.
-Вариант 15: цвет звезды - желтый, цвет кометы - бледно-зеленый.
-
-Программа отображает движение планет вокруг звезды (Солнечная система):
-- вращение планет и спутников по орбитам (окружности и эллипсы)
-  и вокруг своей оси;
-- освещение со стороны звезды (точечный источник, желтый цвет);
-  удаленные планеты выглядят более тускло за счет затухания света;
-- отражение света от поверхности небесных тел - видны дневная и
-  ночная стороны;
-- процедурные текстуры небесных тел (все разные);
-- комета, пролетающая мимо системы, - отдельный источник света
-  бледно-зеленого цвета.
-
-Управление: стрелки - поворот камеры, PgUp/PgDn - приближение,
-пробел - пауза, Esc - выход.
-
-Запуск демонстрации с сохранением кадров:  python solar.py --demo
-"""
-
 import math
 import os
 import sys
@@ -27,31 +5,28 @@ import sys
 import numpy as np
 import pygame
 from PIL import Image
-from OpenGL.GL import *  # noqa: F401,F403 - функции и константы OpenGL
+from OpenGL.GL import *
 from OpenGL.GLU import gluPerspective, gluLookAt
 
 W, H = 1024, 700
 BASE = os.path.dirname(os.path.abspath(__file__))
-TEX_DIR = os.path.join(BASE, "textures")
 
-
-# ---------------------------------------------------------------- текстуры
 def make_texture(kind: str, seed: int) -> int:
-    """Создает уникальную процедурную текстуру и возвращает id текстуры."""
+
     rng = np.random.default_rng(seed)
     w, h = 128, 64
     x = np.linspace(0, 1, w)[None, :]
     y = np.linspace(0, 1, h)[:, None]
 
     if kind == "sun":
-        # Звезда: яркое пятно с гранулами
+
         base = np.array([255, 230, 90])
         noise = rng.normal(0, 14, (h, w, 1))
         grad = 1.0 - 0.35 * (np.sqrt((x - 0.5) ** 2 + (y - 0.5) ** 2) / 0.7)
         img = base[None, None, :] * grad[:, :, None] + noise
         img = np.clip(img, 0, 255)
     elif kind == "rocky":
-        # Скалистая планета: кратеры и пятна
+
         base = np.array([168, 106, 66])
         noise = rng.normal(0, 26, (h, w, 1))
         blobs = 0.0
@@ -61,8 +36,20 @@ def make_texture(kind: str, seed: int) -> int:
             blobs += np.clip(1 - d / r, 0, 1) * rng.uniform(-45, 55)
         img = base[None, None, :] + noise + blobs[:, :, None]
         img = np.clip(img, 0, 255)
+    elif kind == "venus":
+        base = np.array([211, 166, 105])
+        clouds = np.sin((y * 5 + 0.22 * np.sin(x * 7)) * math.pi + seed)
+        img = base[None, None, :] + clouds[:, :, None] * np.array([18, 22, 27])
+        img += rng.normal(0, 7, (h, w, 1))
+        img = np.clip(img, 0, 255)
+    elif kind == "neptune":
+        base = np.array([48, 104, 207])
+        bands = np.sin((y * 7 + 0.18 * np.sin(x * 5)) * math.pi + seed)
+        img = base[None, None, :] + bands[:, :, None] * np.array([10, 22, 42])
+        img += rng.normal(0, 8, (h, w, 1))
+        img = np.clip(img, 0, 255)
     elif kind == "gas":
-        # Газовый гигант: слегка волнистые горизонтальные полосы
+
         n_bands = int(rng.integers(6, 11))
         phase = rng.uniform(0, 3)
         bands = np.sin((y * n_bands + 0.3 * np.sin(x * 4) ) * math.pi + phase)
@@ -74,20 +61,20 @@ def make_texture(kind: str, seed: int) -> int:
         img += rng.normal(0, 8, (h, w, 1))
         img = np.clip(img, 0, 255)
     elif kind == "ice":
-        # Ледяная планета: голубые разводы
+
         base = np.array([150, 196, 235])
         waves = np.sin((x * 6 + y * 3) * math.pi) * 12
         noise = rng.normal(0, 12, (h, w, 1))
         img = base[None, None, :] + waves[:, :, None] + noise
         img = np.clip(img, 0, 255)
     elif kind == "moon":
-        # Спутник: серая поверхность с кратерами
+
         base = np.array([148, 148, 152])
         noise = rng.normal(0, 22, (h, w, 1))
         img = base[None, None, :] + noise
         img = np.clip(img, 0, 255)
     elif kind == "earth":
-        # Планета с океанами и континентами
+
         base = np.array([40, 96, 190])
         land = 0.0
         for _ in range(10):
@@ -101,8 +88,8 @@ def make_texture(kind: str, seed: int) -> int:
               ground[None, None, :] * land[:, :, None]
         img += rng.normal(0, 9, (h, w, 1))
         img = np.clip(img, 0, 255)
-    else:  # comet
-        # Комета: ледяное ядро
+    else:
+
         base = np.array([190, 255, 205])
         noise = rng.normal(0, 18, (h, w, 1))
         img = base[None, None, :] + noise
@@ -120,10 +107,8 @@ def make_texture(kind: str, seed: int) -> int:
     glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
     return tex_id
 
-
-# ------------------------------------------------------------- геометрия
 def build_sphere(radius: float, slices: int = 36, stacks: int = 24):
-    """Строит сетку сферы: вершины, нормали, UV и индексы треугольников."""
+
     verts, norms, uvs, idx = [], [], [], []
     for i in range(stacks + 1):
         phi = math.pi * i / stacks
@@ -146,18 +131,13 @@ def build_sphere(radius: float, slices: int = 36, stacks: int = 24):
     idx = np.array(idx, dtype=np.uint32)
     return verts, norms, uvs, idx
 
-
 class Sphere:
-    """Сфера с текстурой, отображаемая через вершинные массивы.
-
-    Треугольники развернуты в плоские массивы (без индексного буфера).
-    """
 
     def __init__(self, radius: float, tex_id: int, emission=(0, 0, 0, 1)):
         verts, norms, uvs, idx = build_sphere(radius)
-        self.verts = verts[idx]   # (M, 3) - вершины треугольников
-        self.norms = norms[idx]   # (M, 3) - нормали
-        self.uvs = uvs[idx]       # (M, 2) - текстурные координаты
+        self.verts = verts[idx]
+        self.norms = norms[idx]
+        self.uvs = uvs[idx]
         self.count = self.verts.shape[0]
         self.tex_id = tex_id
         self.emission = emission
@@ -179,9 +159,8 @@ class Sphere:
         glDisable(GL_TEXTURE_2D)
         glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, (0, 0, 0, 1))
 
-
 def draw_orbit(a: float, b: float = None, tilt: float = 0.0):
-    """Рисует линию орбиты: окружность (b=None) или эллипс с наклоном."""
+
     b = a if b is None else b
     glDisable(GL_LIGHTING)
     glEnable(GL_BLEND)
@@ -193,7 +172,7 @@ def draw_orbit(a: float, b: float = None, tilt: float = 0.0):
     glBegin(GL_LINE_STRIP)
     for k in range(181):
         t = 2 * math.pi * k / 180
-        glColor4f(0.55, 0.6, 0.7, 0.35)
+        glColor4f(0.6, 0.66, 0.78, 0.45)
         glVertex3f(a * math.cos(t), 0, b * math.sin(t))
     glEnd()
     glPopMatrix()
@@ -201,21 +180,19 @@ def draw_orbit(a: float, b: float = None, tilt: float = 0.0):
     glDisable(GL_BLEND)
     glEnable(GL_LIGHTING)
 
-
-# ------------------------------------------------------------ сцена
 class Planet:
     def __init__(self, name, a, b, tilt, radius, speed, spin, tex_id,
                  moons=None):
         self.name = name
-        self.a, self.b, self.tilt = a, b, tilt      # орбита
+        self.a, self.b, self.tilt = a, b, tilt
         self.radius = radius
-        self.speed = speed                           # угловая скорость орбиты
-        self.spin = spin                             # скорость вращения
+        self.speed = speed
+        self.spin = spin
         self.angle = 0.0
         self.spin_angle = 0.0
         self.sphere = Sphere(radius, tex_id)
         self.moons = [[m[0], m[1], m[2], 0.0, m[3]]
-                      for m in (moons or [])]  # noqa: E501
+                      for m in (moons or [])]
 
     def step(self, dt):
         self.angle += self.speed * dt
@@ -245,49 +222,50 @@ class Planet:
             glPopMatrix()
         glPopMatrix()
 
-
 class Scene:
     def __init__(self):
         self.time = 0.0
         self.paused = False
         self.cam_yaw = -50.0
         self.cam_pitch = 20.0
-        self.cam_dist = 560
+        self.cam_dist = 500
 
-        # Небесные тела: параметры орбит (a, b - полуоси), наклон, радиусы
         sun_tex = make_texture("sun", 1)
         self.sun = Sphere(14, sun_tex, emission=(1.0, 0.92, 0.45, 1))
 
         texes = {
-            "rocky1": make_texture("rocky", 2),
-            "earth": make_texture("earth", 3),
-            "gas": make_texture("gas", 4),
-            "ice": make_texture("ice", 5),
-            "rocky2": make_texture("rocky", 6),
-            "gas2": make_texture("gas", 7),
-            "moon": make_texture("moon", 8),
+            "mercury": make_texture("rocky", 2),
+            "venus": make_texture("venus", 3),
+            "earth": make_texture("earth", 4),
+            "mars": make_texture("rocky", 5),
+            "jupiter": make_texture("gas", 6),
+            "saturn": make_texture("gas", 7),
+            "uranus": make_texture("ice", 8),
+            "neptune": make_texture("neptune", 9),
+            "moon_earth": make_texture("moon", 10),
+            "moon_mars": make_texture("moon", 11),
+            "moon_saturn": make_texture("moon", 12),
         }
         self.planets = [
-            Planet("Меркурий", 38, 38, 4, 3.1, 1.60, 40, texes["rocky1"]),
-            Planet("Венера", 56, 56, 8, 5.4, 1.17, 15, texes["earth"]),
+            Planet("Меркурий", 38, 38, 4, 3.1, 1.60, 40, texes["mercury"]),
+            Planet("Венера", 56, 56, 8, 5.4, 1.17, 15, texes["venus"]),
             Planet("Земля", 80, 80, 10, 6.0, 1.00, 55, texes["earth"],
-                   moons=[(1.7, 9, 3.2, texes["moon"])]),
-            Planet("Марс", 106, 104, 6, 4.4, 0.80, 50, texes["rocky2"],
-                   moons=[(1.0, 6, 4.0, texes["moon"])]),
-            Planet("Юпитер", 150, 138, 5, 12.4, 0.44, 70, texes["gas"]),
-            Planet("Сатурн", 200, 182, 12, 10.7, 0.32, 65, texes["gas2"],
-                   moons=[(2.1, 13, 2.4, texes["moon"])]),
-            Planet("Уран", 244, 232, 3, 8.3, 0.23, 45, texes["ice"]),
+                   moons=[(1.7, 9, 3.2, texes["moon_earth"])]),
+            Planet("Марс", 106, 104, 6, 4.4, 0.80, 50, texes["mars"],
+                   moons=[(1.0, 6, 4.0, texes["moon_mars"])]),
+            Planet("Юпитер", 150, 138, 5, 12.4, 0.44, 70, texes["jupiter"]),
+            Planet("Сатурн", 200, 182, 12, 10.7, 0.32, 65, texes["saturn"],
+                   moons=[(2.1, 13, 2.4, texes["moon_saturn"])]),
+            Planet("Уран", 244, 232, 3, 8.3, 0.23, 45, texes["uranus"]),
+            Planet("Нептун", 286, 272, 8, 7.6, 0.17, 30, texes["neptune"]),
         ]
 
-        # Комета: ядро и параметры траектории пролета мимо системы
-        self.comet_tex = make_texture("comet", 9)
+        self.comet_tex = make_texture("comet", 13)
         self.comet_t = 0.0
 
-    # ------- перерисовка -------
     def draw(self, screen_size):
         glClearColor(0.02, 0.03, 0.07, 1)
-        glClear(16640)  # COLOR | DEPTH
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         glEnable(GL_DEPTH_TEST)
         glDepthFunc(GL_LEQUAL)
         glEnable(GL_LIGHTING)
@@ -295,7 +273,6 @@ class Scene:
         glEnable(GL_COLOR_MATERIAL)
         glShadeModel(GL_SMOOTH)
 
-        # --- камера ---
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
         gluPerspective(50, screen_size[0] / screen_size[1], 1, 2000)
@@ -307,43 +284,35 @@ class Scene:
         ez = dist * math.cos(math.radians(pitch)) * math.sin(math.radians(yaw))
         gluLookAt(ex, ey, ez, 0, 0, 0, 0, 1, 0)
 
-        # --- источники света ---
-        # Звезда - точечный источник желтого цвета в центре системы.
-        # Затухание света с расстоянием делает удаленные планеты тусклее.
         sun_pos = (0.0, 0.0, 0.0, 1.0)
         glLightfv(GL_LIGHT0, GL_POSITION, sun_pos)
         glLightf(GL_LIGHT0, GL_CONSTANT_ATTENUATION, 0.55)
-        glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, 0.0035)
+        glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, 0.0025)
         glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, 0.0)
         glLightfv(GL_LIGHT0, GL_DIFFUSE, (1.0, 0.95, 0.55, 1))
         glLightfv(GL_LIGHT0, GL_SPECULAR, (1.0, 0.9, 0.5, 1))
-        glLightfv(GL_LIGHT0, GL_AMBIENT, (0.12, 0.12, 0.16, 1))
+        glLightfv(GL_LIGHT0, GL_AMBIENT, (0.16, 0.16, 0.20, 1))
         glEnable(GL_LIGHT0)
 
-        # Комета - отдельный точечный источник бледно-зеленого света
         cpos = self.comet_pos()
         glLightfv(GL_LIGHT1, GL_POSITION, (cpos[0], cpos[1], cpos[2], 1.0))
         glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 0.8)
-        glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, 0.02)
+        glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, 0.008)
         glLightfv(GL_LIGHT1, GL_DIFFUSE, (0.55, 0.95, 0.65, 1))
         glLightfv(GL_LIGHT1, GL_SPECULAR, (0.5, 0.9, 0.6, 1))
         glEnable(GL_LIGHT1)
 
-        # --- звезда ---
         self.sun.draw()
 
-        # --- орбиты и планеты ---
         for p in self.planets:
             draw_orbit(p.a, p.b, p.tilt)
         for p in self.planets:
             p.draw()
 
-        # --- комета с хвостом ---
         self.draw_comet(cpos)
 
     def comet_pos(self):
-        # Пролет по наклонной траектории: комета проходит над орбитами
-        # планет и уходит вниз, мимо системы
+
         t = self.comet_t
         x = 520 - t * 160
         y = 40 - t * 18
@@ -354,14 +323,14 @@ class Scene:
         x, y, z = pos
         glPushMatrix()
         glTranslatef(x, y, z)
-        Sphere(3.0, self.comet_tex).draw()
-        # Хвост: сужающаяся светящаяся лента, направленная от звезды
+        Sphere(4.0, self.comet_tex).draw()
+
         glDisable(GL_LIGHTING)
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE)
         glDepthMask(False)
         d = math.hypot(x, y, z)
-        dx, dy, dz = -x / d, -y / d, -z / d  # направление от звезды
+        dx, dy, dz = x / d, y / d, z / d
         length = 60
         n = 14
         glBegin(GL_TRIANGLE_STRIP)
@@ -370,7 +339,7 @@ class Scene:
             w0 = 3.2 * (1 - t) + 0.4
             c = (0.6, 1.0, 0.72, 0.75 * (1 - t))
             glColor4f(*c)
-            # Перпендикуляр к направлению хвоста для ширины ленты
+
             px, py, pz = 0.0, 1.0, 0.0
             glVertex3f(dx * t * length + px * w0,
                        dy * t * length + py * w0,
@@ -384,7 +353,6 @@ class Scene:
         glEnable(GL_LIGHTING)
         glPopMatrix()
 
-    # ------- логика -------
     def step(self, dt):
         if self.paused:
             return
@@ -395,7 +363,6 @@ class Scene:
         if self.comet_t > 6.5:
             self.comet_t = -2.5
 
-
 def main(demo: bool = False):
     pygame.init()
     pygame.display.set_caption(
@@ -405,8 +372,9 @@ def main(demo: bool = False):
     scene = Scene()
     clock = pygame.time.Clock()
 
-    shot_dir = r"C:\games2\learning\_work\geom3_shots"
-    os.makedirs(shot_dir, exist_ok=True)
+    shot_dir = os.path.join(BASE, "screenshots")
+    if demo:
+        os.makedirs(shot_dir, exist_ok=True)
     shots = 0
     running = True
     while running:
@@ -435,9 +403,8 @@ def main(demo: bool = False):
         scene.step(dt)
         scene.draw((W, H))
 
-        # Снимки делаем до смены буферов, в моменты пролета кометы
         if demo and shots < 4:
-            targets = [1.6, 2.2, 2.8, 3.6]
+            targets = [0.2, 1.6, 2.2, 3.6]
             if abs(scene.comet_t - targets[shots]) < 0.08:
                 glFinish()
                 data = glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE)
@@ -452,7 +419,6 @@ def main(demo: bool = False):
         pygame.display.flip()
 
     pygame.quit()
-
 
 if __name__ == "__main__":
     main(demo="--demo" in sys.argv)
