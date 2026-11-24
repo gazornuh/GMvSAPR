@@ -8,10 +8,12 @@ import numpy as np
 import pygame
 from PIL import Image
 from OpenGL.GL import *
-from OpenGL.GLU import gluPerspective, gluLookAt, gluProject
+from OpenGL.GLU import gluPerspective, gluLookAt
 
 WIDTH, HEIGHT = 1200, 760
 ROOT = os.path.dirname(os.path.abspath(__file__))
+COMET_TAIL_DIRECTION = np.array([125.0, 18.0, -88.0], dtype=float)
+COMET_TAIL_DIRECTION /= np.linalg.norm(COMET_TAIL_DIRECTION)
 
 
 def make_texture(kind: str, seed: int) -> int:
@@ -275,9 +277,6 @@ class Scene:
         self.distance = 740.0
         self.comet_phase = 0.0
         self.star_points = self._make_starfield()
-        pygame.font.init()
-        self.label_font = pygame.font.Font(None, 21)
-
         self.sun = Sphere(15.5, make_texture("sun", 1), (1.0, 0.83, 0.30, 1))
         moon_texture = make_texture("moon", 10)
         earth_moon = Moon(1.35, 10.5, 1.25, moon_texture)
@@ -325,18 +324,12 @@ class Scene:
         glEnable(GL_LIGHTING)
         glColor4f(1, 1, 1, 1)
 
-    def _draw_comet_tail(self, position):
-        x, y, z = position
+    def _draw_comet_tail(self):
+        """Draw a tail with a fixed axis, opposite to the comet's velocity."""
         length = 62.0
-        radial = np.array([x, y, z], dtype=float)
-        norm = np.linalg.norm(radial)
-        if norm < 1e-6:
-            return
-        radial /= norm  # points away from the Sun
+        axis = COMET_TAIL_DIRECTION
         reference = np.array([0.0, 1.0, 0.0])
-        side = np.cross(radial, reference)
-        if np.linalg.norm(side) < 1e-6:
-            side = np.cross(radial, np.array([1.0, 0.0, 0.0]))
+        side = np.cross(axis, reference)
         side /= np.linalg.norm(side)
 
         glDisable(GL_LIGHTING)
@@ -348,7 +341,7 @@ class Scene:
             t = i / 18
             width = 3.4 * (1 - t) + 0.18
             glColor4f(0.63, 1.0, 0.70, 0.72 * (1 - t) ** 1.4)
-            center = radial * (length * t)
+            center = axis * (length * t)
             offset = side * width
             glVertex3f(*(center + offset))
             glVertex3f(*(center - offset))
@@ -357,54 +350,6 @@ class Scene:
         glDisable(GL_BLEND)
         glEnable(GL_LIGHTING)
         glColor4f(1, 1, 1, 1)
-
-    def _draw_labels(self, size):
-        """Draw readable names at projected planet positions."""
-        width, height = size
-        projected = []
-        for planet in self.planets:
-            x, y, z = planet.position()
-            sx, sy, depth = gluProject(x, y, z)
-            if 0.0 <= depth <= 1.0:
-                projected.append((planet, sx, sy))
-
-        glMatrixMode(GL_PROJECTION)
-        glPushMatrix()
-        glLoadIdentity()
-        glOrtho(0, width, 0, height, -1, 1)
-        glMatrixMode(GL_MODELVIEW)
-        glPushMatrix()
-        glLoadIdentity()
-        glDisable(GL_LIGHTING)
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_TEXTURE_2D)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        occupied = []
-        for planet, sx, sy in projected:
-            if not (12 < sx < width - 12 and 14 < sy < height - 12):
-                continue
-            label = self.label_font.render(planet.name, True, (239, 243, 250, 255))
-            label = label.convert_alpha()
-            w, h = label.get_size()
-            lx = int(max(5, min(width - w - 5, sx - w / 2)))
-            ly = int(min(height - h - 5, sy + planet.radius + 7))
-            while any(abs(lx - ox) < w + 6 and abs(ly - oy) < h + 4 for ox, oy in occupied):
-                ly = max(4, ly - h - 5)
-            occupied.append((lx, ly))
-            panel = pygame.Surface((w + 10, h + 6), pygame.SRCALPHA)
-            pygame.draw.rect(panel, (7, 12, 23, 190), panel.get_rect(), border_radius=4)
-            panel.blit(label, (5, 3))
-            glRasterPos2i(lx, ly)
-            glDrawPixels(panel.get_width(), panel.get_height(), GL_RGBA,
-                         GL_UNSIGNED_BYTE, pygame.image.tostring(panel, "RGBA", True))
-        glDisable(GL_BLEND)
-        glEnable(GL_DEPTH_TEST)
-        glEnable(GL_LIGHTING)
-        glPopMatrix()
-        glMatrixMode(GL_PROJECTION)
-        glPopMatrix()
-        glMatrixMode(GL_MODELVIEW)
 
     def draw(self, size):
         width, height = size
@@ -462,9 +407,8 @@ class Scene:
         glPushMatrix()
         glTranslatef(*comet_position)
         self.comet.draw()
-        self._draw_comet_tail(comet_position)
+        self._draw_comet_tail()
         glPopMatrix()
-        self._draw_labels(size)
 
     def step(self, dt):
         if self.paused:
