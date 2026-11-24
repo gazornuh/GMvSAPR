@@ -169,17 +169,21 @@ class Sphere:
 class Moon:
     def __init__(self, radius: float, distance: float, speed: float, texture: int):
         self.distance = distance
-        self.speed = speed
-        self.angle = 0.0
+        self.orbit_speed = speed
+        self.spin_speed = speed  # synchronous axial rotation
+        self.orbit_angle = 0.0
+        self.spin_angle = 0.0
         self.body = Sphere(radius, texture)
 
     def step(self, dt):
-        self.angle = (self.angle + self.speed * dt) % math.tau
+        self.orbit_angle = (self.orbit_angle + self.orbit_speed * dt) % math.tau
+        self.spin_angle = (self.spin_angle + self.spin_speed * dt) % math.tau
 
     def draw(self):
         glPushMatrix()
-        glRotatef(math.degrees(self.angle), 0, 1, 0)
+        glRotatef(math.degrees(self.orbit_angle), 0, 1, 0)
         glTranslatef(self.distance, 0, 0)
+        glRotatef(math.degrees(self.spin_angle), 0, 1, 0)
         self.body.draw()
         glPopMatrix()
 
