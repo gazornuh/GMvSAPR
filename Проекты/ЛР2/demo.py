@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""Автоматическая демонстрация ЛР2: применение фильтров и скриншоты окна.
-
-Скриншот окна выполняется через WinAPI PrintWindow, поэтому попадает
-только содержимое окна программы, независимо от других окон на экране.
-"""
-
 import ctypes
 import os
 import sys
@@ -14,21 +7,20 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import filters  # noqa: E402
-from main import FilterApp, MAX_SIDE  # noqa: E402
+import filters
+from main import BMViewer, MAX_SIDE
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-SHOTS = r"C:\games2\learning\_work\geom2_shots"
+SHOTS = os.path.join(BASE, "demo_output")
 TEST_IMG = os.path.join(BASE, "test_image.png")
 os.makedirs(SHOTS, exist_ok=True)
 
-
 def capture_window(root: tk.Tk, path: str):
-    """Сохраняет изображение окна Tkinter (с заголовком) в файл PNG."""
+
     user32 = ctypes.windll.user32
     gdi32 = ctypes.windll.gdi32
 
-    hwnd = user32.GetAncestor(root.winfo_id(), 2)  # 2 = GA_ROOT
+    hwnd = user32.GetAncestor(root.winfo_id(), 2)
     user32.GetWindowRect.restype = ctypes.c_bool
     rect = ctypes.wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(rect))
@@ -38,7 +30,7 @@ def capture_window(root: tk.Tk, path: str):
     hdc_mem = gdi32.CreateCompatibleDC(hdc_window)
     hbmp = gdi32.CreateCompatibleBitmap(hdc_window, w, h)
     gdi32.SelectObject(hdc_mem, hbmp)
-    # 2 = PW_RENDERFULLCONTENT
+
     user32.PrintWindow(hwnd, hdc_mem, 2)
 
     bmp_header = ctypes.create_string_buffer(40)
@@ -55,19 +47,17 @@ def capture_window(root: tk.Tk, path: str):
     user32.ReleaseDC(hwnd, hdc_window)
     print("saved", path, (w, h))
 
-
 def save_results():
-    """Применяет фильтры к тестовому изображению и сохраняет результаты."""
+
     img = np.asarray(Image.open(TEST_IMG).convert("RGB"), dtype=np.uint8)
     Image.fromarray(filters.emboss(img)).save(os.path.join(SHOTS, "filter1_emboss.png"))
     Image.fromarray(filters.sharpen(img)).save(os.path.join(SHOTS, "filter2_sharpen.png"))
     print("results saved")
 
-
 def run_gui_demo():
-    """Открывает окно программы, выполняет действия и снимает скриншоты."""
+
     root = tk.Tk()
-    app = FilterApp(root)
+    app = BMViewer(root)
     root.geometry("+60+40")
 
     img = Image.open(TEST_IMG).convert("RGB")
@@ -89,9 +79,8 @@ def run_gui_demo():
 
     root.destroy()
 
-
 if __name__ == "__main__":
-    import ctypes.wintypes  # noqa: F401  нужен для RECT
+    import ctypes.wintypes
     save_results()
     run_gui_demo()
     print("DONE")
