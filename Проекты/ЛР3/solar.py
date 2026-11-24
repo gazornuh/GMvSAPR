@@ -1,23 +1,15 @@
-"""Interactive OpenGL model of the Solar System (laboratory variant 15)."""
-
 import math
-import os
-import sys
-
 import numpy as np
 import pygame
-from PIL import Image
 from OpenGL.GL import *
 from OpenGL.GLU import gluPerspective, gluLookAt
 
 WIDTH, HEIGHT = 1200, 760
-ROOT = os.path.dirname(os.path.abspath(__file__))
 COMET_TAIL_DIRECTION = np.array([125.0, 18.0, -88.0], dtype=float)
 COMET_TAIL_DIRECTION /= np.linalg.norm(COMET_TAIL_DIRECTION)
 
 
 def make_texture(kind: str, seed: int) -> int:
-    """Build a deterministic, planet-specific equirectangular RGB texture."""
     rng = np.random.default_rng(seed)
     width, height = 256, 128
     u = np.linspace(0, 1, width, endpoint=False)[None, :]
@@ -170,7 +162,7 @@ class Moon:
     def __init__(self, radius: float, distance: float, speed: float, texture: int):
         self.distance = distance
         self.orbit_speed = speed
-        self.spin_speed = speed  # synchronous axial rotation
+        self.spin_speed = speed
         self.orbit_angle = 0.0
         self.spin_angle = 0.0
         self.body = Sphere(radius, texture)
@@ -284,7 +276,6 @@ class Scene:
         self.sun = Sphere(15.5, make_texture("sun", 1), (1.0, 0.83, 0.30, 1))
         moon_texture = make_texture("moon", 10)
         earth_moon = Moon(1.35, 10.5, 1.25, moon_texture)
-        # Orbital dimensions are intentionally enlarged so every planet is visible.
         self.planets = [
             Planet("Меркурий", "mercury", 2, 39, 38, 2, 3.2, 1.65, 38, -1.05),
             Planet("Венера", "venus", 3, 60, 59, 3, 5.2, 1.25, -12, -0.38),
@@ -311,7 +302,6 @@ class Scene:
         return points
 
     def comet_position(self):
-        # The comet crosses the planetary plane on a steep, inclined path.
         t = self.comet_phase
         return (420 - t * 125, 60 - t * 18, -310 + t * 88)
 
@@ -329,7 +319,6 @@ class Scene:
         glColor4f(1, 1, 1, 1)
 
     def _draw_comet_tail(self):
-        """Draw a tail with a fixed axis, opposite to the comet's velocity."""
         length = 62.0
         axis = COMET_TAIL_DIRECTION
         reference = np.array([0.0, 1.0, 0.0])
@@ -424,17 +413,12 @@ class Scene:
             self.comet_phase = -2.4
 
 
-def main(demo=False):
+def main():
     pygame.init()
     pygame.display.set_caption("ЛР №3 — Солнечная система, вариант 15")
     pygame.display.set_mode((WIDTH, HEIGHT), pygame.DOUBLEBUF | pygame.OPENGL)
     scene = Scene()
     clock = pygame.time.Clock()
-    screenshots = os.path.join(ROOT, "screenshots")
-    if demo:
-        os.makedirs(screenshots, exist_ok=True)
-    captured = set()
-    targets = (0.25, 2.0, 3.8, 5.6)
     running = True
     while running:
         dt = min(clock.tick(60) / 1000.0, 0.05)
@@ -462,21 +446,9 @@ def main(demo=False):
 
         scene.step(dt)
         scene.draw((WIDTH, HEIGHT))
-        if demo:
-            for index, target in enumerate(targets):
-                if index not in captured and abs(scene.comet_phase - target) < 0.025:
-                    glFinish()
-                    pixels = glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGB, GL_UNSIGNED_BYTE)
-                    image = Image.frombytes("RGB", (WIDTH, HEIGHT), pixels)
-                    image.transpose(Image.Transpose.FLIP_TOP_BOTTOM).save(
-                        os.path.join(screenshots, f"scene_{index + 1}.png"))
-                    captured.add(index)
-                    print(f"Saved scene_{index + 1}.png")
-            if len(captured) == len(targets):
-                running = False
         pygame.display.flip()
     pygame.quit()
 
 
 if __name__ == "__main__":
-    main(demo="--demo" in sys.argv)
+    main()
